@@ -1,8 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Zap, Trophy, Shield, Radio, X, Menu } from 'lucide-react';
-
-const PIN = 'ADMIN2025';
+import { Zap, Trophy, Shield, Radio, X, Menu, Loader } from 'lucide-react';
+import { socket } from '../socket';
 
 const Navbar = () => {
     const location = useLocation();
@@ -12,6 +11,7 @@ const Navbar = () => {
     const [pinInput, setPinInput] = useState('');
     const [pinError, setPinError] = useState('');
     const [menuOpen, setMenuOpen] = useState(false);
+    const [isAuthenticating, setIsAuthenticating] = useState(false);
 
     const isActive = (path) => location.pathname === path;
 
@@ -25,21 +25,44 @@ const Navbar = () => {
 
     const handlePinSubmit = (e) => {
         e.preventDefault();
-        if (pinInput === PIN) {
-            setShowPinModal(false);
-            setPinInput('');
-            setPinError('');
-            navigate('/host');
-        } else {
-            setPinError('Incorrect PIN. Access denied.');
-            setPinInput('');
+        if (!pinInput.trim() || isAuthenticating) return;
+
+        setIsAuthenticating(true);
+        setPinError('');
+
+        // Ensure socket is connected before authenticating
+        if (!socket.connected) {
+            socket.connect();
         }
+
+        // Send PIN to server for verification
+        socket.emit('host-authenticate', { pin: pinInput });
     };
+
+    // Listen for server-side authentication response
+    useEffect(() => {
+        const onAuthResult = ({ success, error }) => {
+            setIsAuthenticating(false);
+            if (success) {
+                setShowPinModal(false);
+                setPinInput('');
+                setPinError('');
+                navigate('/host');
+            } else {
+                setPinError(error || 'Access denied.');
+                setPinInput('');
+            }
+        };
+
+        socket.on('host-auth-result', onAuthResult);
+        return () => socket.off('host-auth-result', onAuthResult);
+    }, [navigate]);
 
     const handleModalClose = () => {
         setShowPinModal(false);
         setPinInput('');
         setPinError('');
+        setIsAuthenticating(false);
     };
 
     return (
@@ -176,6 +199,8 @@ const Navbar = () => {
                                 className="w-full bg-cyber-black border border-gray-700 p-3 rounded text-white text-center text-xl sm:text-2xl tracking-[0.5em] focus:border-cyber-neonBlue focus:outline-none focus:shadow-[0_0_10px_#00ccff] transition-all mb-3"
                                 placeholder="••••••••"
                                 autoFocus
+                                maxLength={100}
+                                disabled={isAuthenticating}
                             />
                             {pinError && (
                                 <p className="text-cyber-neonRed font-mono text-xs text-center mb-3 animate-pulse">
@@ -184,9 +209,21 @@ const Navbar = () => {
                             )}
                             <button
                                 type="submit"
-                                className="w-full bg-cyber-neonBlue text-cyber-black font-bold py-3 rounded hover:bg-blue-400 active:scale-95 transition-all font-mono tracking-wider"
+                                disabled={isAuthenticating || !pinInput.trim()}
+                                className={`w-full font-bold py-3 rounded transition-all font-mono tracking-wider flex items-center justify-center gap-2 ${
+                                    isAuthenticating || !pinInput.trim()
+                                        ? 'bg-gray-700 text-gray-400 cursor-not-allowed'
+                                        : 'bg-cyber-neonBlue text-cyber-black hover:bg-blue-400 active:scale-95'
+                                }`}
                             >
-                                UNLOCK
+                                {isAuthenticating ? (
+                                    <>
+                                        <Loader size={16} className="animate-spin" />
+                                        VERIFYING...
+                                    </>
+                                ) : (
+                                    'UNLOCK'
+                                )}
                             </button>
                         </form>
                     </div>

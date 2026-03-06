@@ -1,19 +1,31 @@
 import React, { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { socket } from '../socket';
 import QueueDisplay from '../components/QueueDisplay';
-import { Mic, CheckCircle, XCircle, SkipForward } from 'lucide-react';
+import { Mic, CheckCircle, XCircle, SkipForward, AlertTriangle } from 'lucide-react';
 
 const HostDashboard = () => {
     const [buzzerEnabled, setBuzzerEnabled] = useState(false);
     const [queue, setQueue] = useState([]);
     const [activeTeam, setActiveTeam] = useState(null);
     const [teams, setTeams] = useState({});
+    const [authError, setAuthError] = useState('');
+    const navigate = useNavigate();
 
     useEffect(() => {
         if (!socket.connected) socket.connect();
 
+        // Listen for unauthorized errors from host actions
+        const onError = ({ message }) => {
+            if (message && message.toLowerCase().includes('unauthorized')) {
+                setAuthError('Session expired. Please re-authenticate.');
+                // Redirect to home after showing error briefly
+                setTimeout(() => navigate('/'), 2500);
+            }
+        };
+        socket.on('error', onError);
+
         socket.emit('get-game-state');
-        socket.emit('host-disable-buzzer');
 
         const onQueueUpdate = (q) => {
             setQueue(q);
@@ -51,8 +63,9 @@ const HostDashboard = () => {
             socket.off('game-update', onGameUpdate);
             socket.off('score-update', onScoreUpdate);
             socket.off('game-reset', onGameReset);
+            socket.off('error', onError);
         };
-    }, []);
+    }, [navigate]);
 
     const enableBuzzer = () => socket.emit('host-enable-buzzer');
     const disableBuzzer = () => socket.emit('host-disable-buzzer');
@@ -62,7 +75,15 @@ const HostDashboard = () => {
     const handleEndQuestion = () => socket.emit('host-end-question');
 
     return (
-        <div className="min-h-screen bg-cyber-dark text-white p-3 sm:p-6 grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
+        <div className="min-h-screen bg-cyber-dark text-white p-3 sm:p-6">
+            {/* Auth Error Banner */}
+            {authError && (
+                <div className="mb-4 p-3 bg-red-900/50 border border-red-500 rounded flex items-center gap-2 text-red-400 font-mono text-sm animate-pulse">
+                    <AlertTriangle size={16} />
+                    {authError}
+                </div>
+            )}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
             <div className="flex flex-col gap-4 sm:gap-6">
                 {/* Game Control Panel */}
                 <div className="bg-cyber-black p-4 sm:p-6 rounded-lg border border-gray-800 shadow-lg">
@@ -179,6 +200,7 @@ const HostDashboard = () => {
                         {window.location.origin}/leaderboard ↗
                     </a>
                 </div>
+            </div>
             </div>
         </div>
     );

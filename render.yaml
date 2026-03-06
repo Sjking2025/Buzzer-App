@@ -12,3 +12,7 @@ services:
         value: 3000
       - key: NODE_ENV
         value: production
+      - key: HOST_PIN
+        value: CHANGE_ME_TO_A_SECURE_PIN
+      - key: ALLOWED_ORIGINS
+        value: https://your-frontend.vercel.app

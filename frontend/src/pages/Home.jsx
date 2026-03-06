@@ -1,19 +1,66 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { socket } from '../socket';
 
+// Client-side validation constants (mirrors server-side security.js)
+const MAX_TEAM_NAME_LENGTH = 50;
+const SAFE_NAME_REGEX = /^[\p{L}\p{N}\s\-_.'!@#&]+$/u;
+
 const Home = () => {
     const [teamName, setTeamName] = useState('');
+    const [error, setError] = useState('');
     const navigate = useNavigate();
+
+    // Listen for server-side error events (e.g., rate limiting, invalid name)
+    useEffect(() => {
+        const onError = ({ message }) => {
+            setError(message || 'An error occurred');
+        };
+        socket.on('error', onError);
+        return () => socket.off('error', onError);
+    }, []);
+
+    const validateTeamName = (name) => {
+        const trimmed = name.trim();
+        if (!trimmed) {
+            return 'Team name is required';
+        }
+        if (trimmed.length > MAX_TEAM_NAME_LENGTH) {
+            return `Team name must be ${MAX_TEAM_NAME_LENGTH} characters or less`;
+        }
+        if (!SAFE_NAME_REGEX.test(trimmed)) {
+            return 'Team name contains invalid characters';
+        }
+        // Check for HTML tags (XSS attempt)
+        if (/<[^>]*>/.test(trimmed)) {
+            return 'Team name cannot contain HTML';
+        }
+        return null;
+    };
+
+    const handleTeamNameChange = (e) => {
+        const value = e.target.value;
+        // Enforce max length on input
+        if (value.length <= MAX_TEAM_NAME_LENGTH) {
+            setTeamName(value);
+            setError('');
+        }
+    };
 
     const handleJoin = (e) => {
         e.preventDefault();
-        if (teamName.trim()) {
-            socket.auth = { teamName };
-            socket.connect();
-            socket.emit('join-team', { teamName });
-            navigate('/buzzer', { state: { teamName } });
+
+        const validationError = validateTeamName(teamName);
+        if (validationError) {
+            setError(validationError);
+            return;
         }
+
+        const cleanName = teamName.trim();
+        socket.auth = { teamName: cleanName };
+        socket.connect();
+        socket.emit('join-team', { teamName: cleanName });
+        navigate('/buzzer', { state: { teamName: cleanName } });
     };
 
     return (
@@ -28,15 +75,38 @@ const Home = () => {
                     <input 
                         type="text" 
                         value={teamName}
-                        onChange={(e) => setTeamName(e.target.value)}
-                        className="w-full bg-cyber-black border border-gray-700 p-3 rounded text-white focus:border-cyber-neonGreen focus:outline-none focus:shadow-[0_0_10px_#00ff9d] transition-all text-base"
+                        onChange={handleTeamNameChange}
+                        className={`w-full bg-cyber-black border p-3 rounded text-white focus:outline-none transition-all text-base ${
+                            error
+                                ? 'border-red-500 focus:border-red-400 focus:shadow-[0_0_10px_rgba(255,0,0,0.3)]'
+                                : 'border-gray-700 focus:border-cyber-neonGreen focus:shadow-[0_0_10px_#00ff9d]'
+                        }`}
                         placeholder="Enter your team name..."
                         autoFocus
+                        maxLength={MAX_TEAM_NAME_LENGTH}
                     />
+                    {/* Character counter */}
+                    <div className="flex justify-between items-center mt-1">
+                        {error ? (
+                            <p className="text-red-400 font-mono text-xs animate-pulse">⚠ {error}</p>
+                        ) : (
+                            <span />
+                        )}
+                        <span className={`font-mono text-xs ${
+                            teamName.length > MAX_TEAM_NAME_LENGTH * 0.8 ? 'text-yellow-400' : 'text-gray-600'
+                        }`}>
+                            {teamName.length}/{MAX_TEAM_NAME_LENGTH}
+                        </span>
+                    </div>
                 </div>
                 <button 
                     type="submit"
-                    className="w-full bg-cyber-neonGreen text-cyber-black font-bold py-3 rounded hover:bg-green-400 transform hover:scale-105 active:scale-95 transition-all text-lg sm:text-xl font-mono"
+                    disabled={!teamName.trim()}
+                    className={`w-full font-bold py-3 rounded transform transition-all text-lg sm:text-xl font-mono ${
+                        teamName.trim()
+                            ? 'bg-cyber-neonGreen text-cyber-black hover:bg-green-400 hover:scale-105 active:scale-95'
+                            : 'bg-gray-700 text-gray-400 cursor-not-allowed'
+                    }`}
                 >
                     JOIN GAME
                 </button>
